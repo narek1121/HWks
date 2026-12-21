@@ -1,3 +1,6 @@
 word = "linguistics"
-vowel_count = sum(1 for character in word if character in "aeiou")
+vowel_count = 0
+for letter in word:
+    if letter in "aeiou":
+        vowel_count += 1
 print(vowel_count)
