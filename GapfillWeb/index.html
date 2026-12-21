@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gapfill Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 16px;max-width:870px;background:#f4f4ee;color:#192f34;font:16px/1.5 "Segoe UI",sans-serif}
+header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+h1,h2{margin:0;font:normal 36px Georgia,serif}
+h2{font-size:25px;margin-bottom:14px}
+section{padding:24px;background:white;border:1px solid #dedfd6;border-radius:16px;margin-bottom:16px}
+textarea,select,button,input{font:inherit;border:1px solid #ccd5d1;border-radius:8px;padding:8px 12px;color:inherit;background:white}
+textarea{width:100%;resize:vertical;min-height:110px;margin-bottom:10px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:#11655c}
+.primary{background:#11655c;color:white}
+#exercise{white-space:pre-wrap;line-height:2.7;font-size:18px;margin:12px 0 20px}
+#exercise input{width:125px;max-width:100%;padding:4px 8px;line-height:1.3;background:#f4f7f6}
+#exercise .yes{border-color:#16845c;background:#e6f8ef}
+#exercise .no{border-color:#b24735;background:#fff0eb}
+#score{font-weight:600;margin-top:12px}
+#error{color:#a63624}
+small{color:#526a69}
+</style>
+<header><h1>Gapfill Studio</h1><button id="open">Открыть JSON</button></header>
+<input hidden id="file" type="file" accept=".json">
+<section>
+<h2><label for="source">Английский текст</label></h2>
+<textarea id="source" lang="en" maxlength="30000">Every Saturday, Lucy visits a small bookshop near the river. She usually chooses a mystery novel and reads the first chapter on the train home.</textarea>
+<div class="row"><label>До <select id="count"></select> пропусков</label>
+<button class="primary" id="create">Создать упражнение</button>
+<small>Слова от 4 символов</small></div>
+</section>
+<div id="error" role="alert"></div>
+<section id="card" hidden>
+<div class="row" style="justify-content:space-between"><h2>Fill in the gaps</h2><button id="save">Сохранить JSON</button></div>
+<div id="exercise" lang="en"></div>
+<div class="row"><button id="check" class="primary">Проверить</button><button id="csv">Скачать результаты CSV</button></div>
+<div id="score" aria-live="polite"></div>
+</section>
+<script>
+const el = id => document.getElementById(id)
+let task, fields = []
+for(let n=1;n<=10;n++) el('count').add(new Option(n,n))
+el('count').value=5
+
+async function request(path,data){
+  el('error').textContent=''
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  if(!response.ok) throw Error(await response.text())
+  if(path==='/csv') return response.blob()
+  return response.json()
+}
+function show(data){
+  task=data.task
+  el('source').value=task.text
+  el('card').hidden=false
+  el('score').textContent=''
+  el('exercise').replaceChildren(data.parts[0])
+  // Для нового задания создаём поля заново.
+  fields=[]
+  for(let i=1;i<data.parts.length;i++){
+    const field=document.createElement('input')
+    field.placeholder=i+''
+    field.setAttribute('aria-label','Пропуск '+i)
+    field.spellcheck=false
+    field.maxLength=300
+    field.oninput=()=>{
+      el('score').textContent=''
+      for(const item of fields) item.className=''
+    }
+    fields.push(field)
+    el('exercise').append(field,data.parts[i])
+  }
+}
+function download(blob,name){
+  const link=document.createElement('a')
+  // Временная ссылка нужна только на время скачивания файла.
+  link.href=URL.createObjectURL(blob)
+  link.download=name
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+function answers(){
+  return {task,guesses:fields.map(field=>field.value)}
+}
+el('create').onclick=async()=>show(await request('/generate',{text:el('source').value,count:el('count').value}))
+el('check').onclick=async()=>{
+  const rows=await request('/check',answers())
+  const errors=[]
+  for(const [number,guess,key,correct] of rows){
+    fields[number-1].className=correct?'yes':'no'
+    if(!correct) errors.push(number+'. '+key)
+  }
+  el('score').textContent='Верно '+(rows.length-errors.length)+' из '+rows.length+(errors.length?' · Исправления: '+errors.join(', '):' — отлично!')
+}
+el('save').onclick=()=>download(new Blob([JSON.stringify(task,null,2)],{type:'application/json'}),'exercise.json')
+el('csv').onclick=async()=>download(await request('/csv',answers()),'results.csv')
+el('open').onclick=()=>el('file').click()
+el('file').onchange=async()=>{
+  const file=el('file').files[0]
+  if(!file) return
+  el('file').value=''
+  show(await request('/load',{task:JSON.parse(await file.text())}))
+  el('count').value=task.gaps.length
+}
+window.onunhandledrejection=event=>{
+  el('error').textContent=event.reason instanceof SyntaxError?'Выбери JSON с упражнением.':event.reason instanceof TypeError?'Проверь, запущен ли main.py.':event.reason.message
+}
+if(location.protocol==='file:') el('error').textContent='Запусти main.py и работай в открывшейся вкладке.'
+else el('create').click()
+</script>
+</html>
