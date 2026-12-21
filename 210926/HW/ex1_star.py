@@ -1,6 +1,6 @@
 results = []
 
-for number in range(1, 101):
+for number in range(1, 31):
 	# проверка чисел на делимость и на 3, и на 5
 	if number % 15 == 0:
 		results.append("FizzBuzz")
